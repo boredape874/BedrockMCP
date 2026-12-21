@@ -218,6 +218,9 @@ const listingHeader = 0x100
 // content identity as a length-prefixed string, padded to listingHeader bytes.
 var listingMagic = []byte{0xfc, 0xb9, 0xcf, 0x9b}
 
+// Bedrock never encrypts these files at the pack root, but some servers' listings give keys for them.
+var plainRootFiles = map[string]bool{"manifest.json": true, "pack_icon.png": true, "README.txt": true}
+
 func encryptedListing(body []byte) bool {
 	return len(body) > listingHeader && bytes.Equal(body[4:8], listingMagic)
 }
@@ -268,7 +271,7 @@ func decryptListing(contents map[string][]byte, name, key string) error {
 	contents[name] = plain
 	for _, entry := range listing.Content {
 		body, ok := contents[root+entry.Path]
-		if entry.Key == "" || !ok {
+		if entry.Key == "" || !ok || (plainRootFiles[entry.Path] && !strings.Contains(root, "subpacks/")) {
 			continue
 		}
 		out, err := cfb8Decrypt([]byte(entry.Key), body)
