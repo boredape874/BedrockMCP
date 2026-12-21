@@ -130,6 +130,28 @@ func TestDecryptsPackInsideWrapperFolder(t *testing.T) {
 	assertFile(t, filepath.Join(out, testPack+"_1.0.0", itemPath), "item")
 }
 
+func TestKeepsPlainRootFilesListedWithKey(t *testing.T) {
+	manifest := `{"header":{"uuid":"` + testPack + `","version":[1,0,0]}}`
+	root := writeCache(t, "hash=", map[string][]byte{
+		"manifest.json": []byte(manifest),
+		"pack_icon.png": []byte("icon"),
+		"README.txt":    []byte("readme"),
+		"contents.json": encryptedContents(t, contentKey, map[string]string{
+			"manifest.json": fileKey, "pack_icon.png": fileKey, "README.txt": fileKey, "sounds/README.txt": fileKey,
+		}),
+		"sounds/README.txt": encryptCFB8(t, fileKey, []byte("sounds readme")),
+	})
+	out := t.TempDir()
+	if err := runCache(io.Discard, root, storeKeys(t, contentKey), "", out, true); err != nil {
+		t.Fatal(err)
+	}
+	pack := filepath.Join(out, testPack+"_1.0.0")
+	assertFile(t, filepath.Join(pack, "manifest.json"), manifest)
+	assertFile(t, filepath.Join(pack, "pack_icon.png"), "icon")
+	assertFile(t, filepath.Join(pack, "README.txt"), "readme")
+	assertFile(t, filepath.Join(pack, "sounds", "README.txt"), "sounds readme")
+}
+
 func TestFallsBackToOlderKey(t *testing.T) {
 	out := t.TempDir()
 	store := storeKeys(t, contentKey, strings.Repeat("x", 32))
