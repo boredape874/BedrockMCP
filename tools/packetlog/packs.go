@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -190,6 +191,10 @@ func extract(data []byte, dir, key string) (int, error) {
 			return 0, err
 		}
 	}
+	return writeFiles(contents, dir)
+}
+
+func writeFiles(contents map[string][]byte, dir string) (int, error) {
 	count := 0
 	for name, body := range contents {
 		target := filepath.Join(dir, filepath.FromSlash(name))
@@ -207,23 +212,47 @@ func extract(data []byte, dir, key string) (int, error) {
 	return count, nil
 }
 
-// Assumed Marketplace pack encryption, not yet checked against a real encrypted pack:
-// contents.json has a 256-byte header followed by an AES-256-CFB8 body keyed by the
-// pack's content key, each listed file uses its own key, and the IV is the key's first 16 bytes.
+const listingHeader = 0x100
+
+// An encrypted contents.json starts with u32 version 0, this magic, 8 zero bytes and the pack's
+// content identity as a length-prefixed string, padded to listingHeader bytes.
+var listingMagic = []byte{0xfc, 0xb9, 0xcf, 0x9b}
+
+func encryptedListing(body []byte) bool {
+	return len(body) > listingHeader && bytes.Equal(body[4:8], listingMagic)
+}
+
+func listingIdentity(body []byte) string {
+	return string(body[17 : 17+min(int(body[16]), listingHeader-17)])
+}
+
+// Bedrock pack encryption: contents.json is AES-256-CFB8 under the pack's content key and lists
+// a key of its own for each encrypted file; the IV is the key's first 16 bytes.
 func decryptPack(contents map[string][]byte, key string) error {
-	var root string
-	var index []byte
+	var listings []string
 	for name, body := range contents {
-		if strings.HasSuffix(name, "contents.json") && strings.Count(strings.TrimSuffix(name, "contents.json"), "/") <= 1 {
-			root = strings.TrimSuffix(name, "contents.json")
-			index = body
-			break
+		if path.Base(name) == "contents.json" && encryptedListing(body) {
+			listings = append(listings, name)
 		}
 	}
-	if len(index) <= 0x100 {
+	if len(listings) == 0 {
 		return fmt.Errorf("content key given but no encrypted contents.json found")
 	}
-	plain, err := cfb8Decrypt([]byte(key), index[0x100:])
+	sort.Slice(listings, func(a, b int) bool { return len(listings[a]) < len(listings[b]) })
+	for _, name := range listings {
+		if !encryptedListing(contents[name]) {
+			continue
+		}
+		if err := decryptListing(contents, name, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func decryptListing(contents map[string][]byte, name, key string) error {
+	root := strings.TrimSuffix(name, "contents.json")
+	plain, err := cfb8Decrypt([]byte(key), contents[name][listingHeader:])
 	if err != nil {
 		return err
 	}
@@ -234,15 +263,12 @@ func decryptPack(contents map[string][]byte, key string) error {
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(plain, &listing); err != nil {
-		return fmt.Errorf("contents.json did not decrypt to JSON: %w", err)
+		return fmt.Errorf("%s did not decrypt to JSON, so the content key is wrong: %w", name, err)
 	}
-	contents[root+"contents.json"] = plain
+	contents[name] = plain
 	for _, entry := range listing.Content {
-		if entry.Key == "" {
-			continue
-		}
 		body, ok := contents[root+entry.Path]
-		if !ok {
+		if entry.Key == "" || !ok {
 			continue
 		}
 		out, err := cfb8Decrypt([]byte(entry.Key), body)

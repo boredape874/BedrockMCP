@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #include "config.hpp"
 #include "tool_args.hpp"
@@ -72,54 +73,13 @@ std::string describe(const spyglass::Status& s)
     return out;
 }
 
-} // namespace
-
-void start(bool eager_fields)
-{
-    spyglass::install({.eager_fields = eager_fields});
-}
-
-Result capture(const std::string& action)
-{
-    if (action == "restart")
-        spyglass::restart();
-    else if (action == "pause")
-        spyglass::set_running(false);
-    else if (action == "resume")
-        spyglass::set_running(true);
-    else if (action != "status")
-        return {false, "action must be status, restart, pause or resume"};
-    {
-        std::lock_guard lock(g_sessions_mutex);
-        if (action == "restart")
-            g_sessions.clear();
-    }
-    const spyglass::Status s = spyglass::status();
-    return {s.installed, describe(s)};
-}
-
-std::string client_fields(unsigned long long number)
-{
-    const spyglass::ClientFields f = spyglass::client_fields(number);
-    if (!f.ok)
-        return "client fields (reflection): " + f.error;
-    return "client fields (reflection):\n" + f.fields.dump(2, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
-}
-
-Result run(const std::string& command, const std::vector<std::pair<std::string, std::string>>& flags)
+Result run_packetlog(const std::string& command, const std::vector<std::pair<std::string, std::string>>& flags)
 {
     const fs::path exe = decoder_path();
     if (exe.empty())
         return {false, "packetlog.exe not found next to the DLL or in tools\\packetlog; build it with "
                        "'go build' in tools\\packetlog"};
-    const spyglass::Status status = spyglass::status();
-    if (status.path.empty())
-        return {false, "no packet capture: " +
-                           (status.errors.empty() ? std::string("set packet_capture to true in config.json and "
-                                                                "restart the game")
-                                                  : status.errors.back())};
-    std::wstring line = tool_args::quote_arg(exe.wstring()) + L" " + widen(command) + L" " +
-                        tool_args::quote_arg(L"-capture=" + status.path.wstring());
+    std::wstring line = tool_args::quote_arg(exe.wstring()) + L" " + widen(command);
     for (const auto& [flag, value] : flags)
         line += L" " + tool_args::quote_arg(L"-" + widen(flag) + L"=" + widen(value));
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
@@ -157,6 +117,71 @@ Result run(const std::string& command, const std::vector<std::pair<std::string, 
     while (!output.empty() && (output.back() == '\n' || output.back() == '\r'))
         output.pop_back();
     return {code == 0, output.empty() ? "(no output)" : output};
+}
+
+void store_pack_keys(std::uint64_t number)
+{
+    for (int i = 0; i < 250 && spyglass::status().written < number; ++i)
+        Sleep(20);
+    const std::string packet = std::to_string(number);
+    config::log("pack keys: " + run("keys", {{"from", packet}, {"to", packet}}).text);
+}
+
+} // namespace
+
+void start(bool eager_fields)
+{
+    spyglass::install({.eager_fields = eager_fields, .on_resource_packs_info = [](std::uint64_t number) {
+                           std::thread(store_pack_keys, number).detach();
+                       }});
+}
+
+Result capture(const std::string& action)
+{
+    if (action == "restart")
+        spyglass::restart();
+    else if (action == "pause")
+        spyglass::set_running(false);
+    else if (action == "resume")
+        spyglass::set_running(true);
+    else if (action != "status")
+        return {false, "action must be status, restart, pause or resume"};
+    {
+        std::lock_guard lock(g_sessions_mutex);
+        if (action == "restart")
+            g_sessions.clear();
+    }
+    const spyglass::Status s = spyglass::status();
+    return {s.installed, describe(s)};
+}
+
+std::string client_fields(unsigned long long number)
+{
+    const spyglass::ClientFields f = spyglass::client_fields(number);
+    if (!f.ok)
+        return "client fields (reflection): " + f.error;
+    return "client fields (reflection):\n" + f.fields.dump(2, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
+}
+
+Result run(const std::string& command, std::vector<std::pair<std::string, std::string>> flags)
+{
+    const spyglass::Status status = spyglass::status();
+    if (status.path.empty())
+        return {false, "no packet capture: " +
+                           (status.errors.empty() ? std::string("set packet_capture to true in config.json and "
+                                                                "restart the game")
+                                                  : status.errors.back())};
+    flags.emplace_back("capture", narrow(status.path.wstring()));
+    return run_packetlog(command, flags);
+}
+
+Result pack_cache(std::vector<std::pair<std::string, std::string>> flags)
+{
+    std::error_code ec;
+    const fs::path cache =
+        fs::temp_directory_path(ec) / config::game_data_dir().filename() / L"minecraftpe" / L"packcache";
+    flags.emplace_back("cache-dir", narrow(cache.wstring()));
+    return run_packetlog("cache", flags);
 }
 
 Result session_start(const std::string& name)

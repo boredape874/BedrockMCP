@@ -105,10 +105,17 @@ std::unordered_map<std::string, std::string> tool_descriptions()
         {"packet_packs", "Rebuild the resource packs a server sent (ResourcePackDataInfo and ResourcePackChunkData "
                          "in the capture, optionally between 'from' and 'to') into zips and extracted folders "
                          "under 'out' (default %LOCALAPPDATA%\\BedrockMCP\\packs\\<time>). Uses the content key "
-                         "from ResourcePacksInfo for encrypted packs (decryption is untested). Packs a server offers "
+                         "from ResourcePacksInfo for encrypted packs. Packs a server offers "
                          "by DownloadURL (CDN) never travel as packets; they are listed, and fetched from that URL "
                          "only with 'download' true (the URLs are signed and expire). The payload must be "
                          "injected before joining the server so the capture holds the transfer."},
+        {"pack_cache", "List the server resource packs in the client's pack cache: uuid_version, name, whether the "
+                       "pack is encrypted and whether its content key is stored. 'filter' keeps packs whose id or "
+                       "name contains one of the comma-separated substrings. 'extract' true decrypts the listed "
+                       "packs into folders under 'out' (default %LOCALAPPDATA%\\BedrockMCP\\packs\\<time>). The "
+                       "payload stores the content keys a server offers on every join (also for packs that are "
+                       "already cached) in %LOCALAPPDATA%\\BedrockMCP\\pack_keys.jsonl, so a pack without a key "
+                       "needs one join with packet capture on."},
         {"content_log", "Last 'lines' (default 40, max 500) lines of the game's newest content log "
                         "(%APPDATA%\\Minecraft Bedrock[ Preview]\\logs\\ContentLog*.txt), optionally only lines "
                         "containing 'filter' (e.g. '[UI]', 'error')."},

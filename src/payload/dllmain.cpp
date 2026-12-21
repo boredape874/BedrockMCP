@@ -306,6 +306,20 @@ std::string batch_key_error(const std::string& key)
     return input::valid_key(config::key_for(key)) ? std::string() : unknown_key(key);
 }
 
+std::string default_packs_dir()
+{
+    wchar_t base[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char stamp[32];
+    std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+                  t.wSecond);
+    char dir[MAX_PATH * 3] = {};
+    WideCharToMultiByte(CP_UTF8, 0, base, -1, dir, sizeof(dir), nullptr, nullptr);
+    return std::string(dir) + "\\BedrockMCP\\packs\\" + stamp;
+}
+
 Json object_schema(Json properties = Json::object(), Json required = Json::array())
 {
     Json schema{{"type", "object"}, {"properties", std::move(properties)}};
@@ -1049,19 +1063,16 @@ void register_tools(fastmcpp::tools::ToolManager& manager)
                           [packet_json, flags_of](const Json& args) {
                               auto flags = flags_of(args, {"from", "to", "out", "download"});
                               if (!args.contains("out"))
-                              {
-                                  wchar_t base[MAX_PATH] = {};
-                                  GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
-                                  SYSTEMTIME t{};
-                                  GetLocalTime(&t);
-                                  char stamp[32];
-                                  std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear,
-                                                t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-                                  char dir[MAX_PATH * 3] = {};
-                                  WideCharToMultiByte(CP_UTF8, 0, base, -1, dir, sizeof(dir), nullptr, nullptr);
-                                  flags.emplace_back("out", std::string(dir) + "\\BedrockMCP\\packs\\" + stamp);
-                              }
+                                  flags.emplace_back("out", default_packs_dir());
                               return packet_json(packets::run("packs", flags));
+                          }});
+
+    tm.register_tool(Tool{"pack_cache", object_schema({{"filter", str}, {"extract", boolean_prop}, {"out", str}}),
+                          Json(), [packet_json, flags_of](const Json& args) {
+                              auto flags = flags_of(args, {"filter", "extract", "out"});
+                              if (args.value("extract", false) && !args.contains("out"))
+                                  flags.emplace_back("out", default_packs_dir());
+                              return packet_json(packets::pack_cache(flags));
                           }});
 
     tm.register_tool(Tool{"content_log", object_schema({{"lines", num}, {"filter", str}}), Json(),

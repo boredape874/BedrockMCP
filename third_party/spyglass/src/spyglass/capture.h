@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,9 @@ struct Settings {
     // Decode the fields of the packets whose reading needs live registries (decode_mode Eager)
     // with the client's reflection data as they arrive. Other packets decode on request.
     bool eager_fields{false};
+    // Called on a game thread with the packet number of each ResourcePacksInfo the client reads;
+    // it must not block.
+    std::function<void(std::uint64_t)> on_resource_packs_info;
 };
 
 struct Incoming {
