@@ -15,6 +15,8 @@
 namespace spyglass {
 namespace {
 
+constexpr int kResourcePacksInfo = 6;
+
 double now()
 {
     using namespace std::chrono;
@@ -174,6 +176,9 @@ void record(Incoming incoming, const Direction direction)
     ++state->total;
     if (!incoming.decoded) {
         ++state->failed;
+    }
+    if (direction == Direction::Inbound && incoming.id == kResourcePacksInfo && state->settings.on_resource_packs_info) {
+        state->settings.on_resource_packs_info(state->total);
     }
 }
 

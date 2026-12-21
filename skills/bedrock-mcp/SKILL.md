@@ -75,6 +75,7 @@ Which system a given screen uses can change between game versions, so check inst
 - Resource pack JSON UI work: edit `ui/*.json`, then `ui_reload` (with a diff of moved controls and content log errors), or rely on `ui_auto_reload`; `content_log` shows errors; `ui_overlay` shows the F3 panel.
 - Ore UI scripting: `ore_eval` runs JS in each view (`view` filters by URL); `engine` and `window.__commands__` are available; `ore_command` with no `group` lists native command groups.
 - Packets (the payload's own capture): `packet_capture` (status, restart, pause, resume), `packet_info`, `packet_find`, `packet_get` (adds the client's reflection-decoded fields on release 1.26.70), `packet_wait`, `packet_session` around an action, `packet_failures`, `packet_packs`. Captures contain login tokens: the tools hide Login and handshake packets unless `reveal_secrets` is true; do not reveal them.
+- Server resource packs: `pack_cache` lists the packs the client has cached and `extract: true` decrypts them to folders (`filter` by id or name). Content keys are stored when the client joins a server; for a pack without a stored key, join its server once and extract again. Do not print the keys.
 
 ## Recovering
 

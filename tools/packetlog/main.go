@@ -29,11 +29,22 @@ func main() {
 	maxHex := fs.Int("max-hex", 2048, "bytes of the body to dump for get, 0 for all")
 	after := fs.Int64("after", -1, "wait: packet number to start after, default the current newest")
 	timeout := fs.Int("timeout-ms", 10000, "wait: how long to wait")
-	out := fs.String("out", "", "packs: output directory")
+	out := fs.String("out", "", "packs, cache: output directory")
 	reveal := fs.Bool("reveal-secrets", false, "show the fields and bytes of Login, SubClientLogin and ServerToClientHandshake (identity tokens)")
 	download := fs.Bool("download", false, "packs: also fetch packs the server offered by DownloadURL")
+	store := fs.String("store", defaultKeyStore(), "keys, cache: file the content keys are kept in")
+	cacheDir := fs.String("cache-dir", defaultPackCache(), "cache: the client's packcache folder")
+	filter := fs.String("filter", "", "cache: comma-separated substrings of the pack id or name")
+	extract := fs.Bool("extract", false, "cache: decrypt and copy the packs to -out")
 	_ = fs.Parse(os.Args[2:])
 
+	if os.Args[1] == "cache" {
+		if *extract && *out == "" {
+			exit(fmt.Errorf("cache -extract needs -out"))
+		}
+		exit(runCache(os.Stdout, *cacheDir, *store, *filter, *out, *extract))
+		return
+	}
 	c, err := findCapture(*path)
 	exit(err)
 	p := &printer{cap: c, dec: newDecoder(), fields: *fields, maxJSON: *maxJSON, reveal: *reveal}
@@ -65,13 +76,15 @@ func main() {
 			exit(fmt.Errorf("packs needs -out"))
 		}
 		exit(runPacks(c, *from, *to, *out, *download))
+	case "keys":
+		exit(runKeys(os.Stdout, c, *from, *to, *store))
 	default:
 		usage()
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: packetlog info|count|find|get|wait|chat|failures|packs [flags]; run with -h after a command for flags")
+	fmt.Fprintln(os.Stderr, "usage: packetlog info|count|find|get|wait|chat|failures|packs|keys|cache [flags]; run with -h after a command for flags")
 	os.Exit(2)
 }
 

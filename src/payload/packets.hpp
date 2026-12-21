@@ -23,7 +23,11 @@ Result capture(const std::string& action);
 std::string client_fields(unsigned long long number);
 
 // Arguments are passed through to packetlog.exe as -flag value pairs.
-Result run(const std::string& command, const std::vector<std::pair<std::string, std::string>>& flags);
+Result run(const std::string& command, std::vector<std::pair<std::string, std::string>> flags);
+
+// Lists or extracts the packs in the client's pack cache, decrypting them with the content keys
+// stored when a server offered them. Needs no capture.
+Result pack_cache(std::vector<std::pair<std::string, std::string>> flags);
 
 // Named marks: start records the newest packet number, stop returns the packets after it.
 Result session_start(const std::string& name);
