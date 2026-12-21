@@ -42,8 +42,21 @@ func listCache(root string) ([]cachedPack, error) {
 	return packs, nil
 }
 
-func readCachedPack(dir string) cachedPack {
-	p := cachedPack{dir: dir, uuid: "unknown", version: filepath.Base(dir)}
+// A server's archive may hold the pack inside one top-level folder, which the client keeps.
+func packRoot(dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err == nil {
+		return dir
+	}
+	entries, err := os.ReadDir(dir)
+	if err == nil && len(entries) == 1 && entries[0].IsDir() {
+		return filepath.Join(dir, entries[0].Name())
+	}
+	return dir
+}
+
+func readCachedPack(cached string) cachedPack {
+	dir := packRoot(cached)
+	p := cachedPack{dir: dir, uuid: "unknown", version: filepath.Base(cached)}
 	if listing, err := os.ReadFile(filepath.Join(dir, "contents.json")); err == nil && encryptedListing(listing) {
 		p.encrypted = true
 		p.identity = listingIdentity(listing)

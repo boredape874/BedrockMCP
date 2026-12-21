@@ -65,7 +65,12 @@ func writeCache(t *testing.T, folder string, files map[string][]byte) string {
 
 func writeEncryptedCache(t *testing.T) string {
 	t.Helper()
-	return writeCache(t, "hash=", map[string][]byte{
+	return writeEncryptedCacheAt(t, "hash=")
+}
+
+func writeEncryptedCacheAt(t *testing.T, folder string) string {
+	t.Helper()
+	return writeCache(t, folder, map[string][]byte{
 		"manifest.json":             []byte(`{"header":{"name":"Test","uuid":"` + testPack + `","version":[1,0,0]}}`),
 		"contents.json":             encryptedContents(t, contentKey, map[string]string{itemPath: fileKey, "manifest.json": ""}),
 		itemPath:                    encryptCFB8(t, fileKey, []byte("item")),
@@ -115,6 +120,14 @@ func TestDecryptsCachedPackWithStoredKey(t *testing.T) {
 	pack := filepath.Join(out, testPack+"_1.0.0")
 	assertFile(t, filepath.Join(pack, itemPath), "item")
 	assertFile(t, filepath.Join(pack, "subpacks", "hd", itemPath), "hd item")
+}
+
+func TestDecryptsPackInsideWrapperFolder(t *testing.T) {
+	out := t.TempDir()
+	if err := runCache(io.Discard, writeEncryptedCacheAt(t, "hash=/Wrapper"), storeKeys(t, contentKey), testPack, out, true); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, filepath.Join(out, testPack+"_1.0.0", itemPath), "item")
 }
 
 func TestFallsBackToOlderKey(t *testing.T) {
