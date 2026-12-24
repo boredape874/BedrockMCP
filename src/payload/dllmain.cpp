@@ -33,6 +33,7 @@
 #include "options.hpp"
 #include "oreui.hpp"
 #include "packets.hpp"
+#include "screen_classify.hpp"
 #include "tool_args.hpp"
 #include "tool_descriptions.hpp"
 #include "ui.hpp"
@@ -527,13 +528,16 @@ void register_tools(fastmcpp::tools::ToolManager& manager)
                               char utf8[512] = {};
                               WideCharToMultiByte(CP_UTF8, 0, title, -1, utf8, sizeof(utf8), nullptr,
                                                   nullptr);
+                              const std::string cur_screen = ui::current_screen();
                               Json s{{"title", utf8},
                                      {"client_width", rc.right},
                                      {"client_height", rc.bottom},
                                      {"foreground", GetForegroundWindow() == hwnd},
                                      {"minimized", IsIconic(hwnd) != 0},
                                      {"feed_ready", input::feed_ready()},
-                                     {"gamepad_ready", gamepad::ready()}};
+                                     {"gamepad_ready", gamepad::ready()},
+                                     {"screen_kind", screen_classify::classify(cur_screen)},
+                                     {"modal_form", packets::modal_form_summary()}};
                               if (!config::error().empty())
                                   s["config_error"] = config::error();
                               if (!config::warnings().empty())
@@ -787,15 +791,63 @@ void register_tools(fastmcpp::tools::ToolManager& manager)
             }, args);
         }});
 
-    tm.register_tool(Tool{"wait", object_schema({{"ms", num}}, Json::array({"ms"})), Json(),
-                          [](const Json& args) -> Json {
-                              int ms = args.value("ms", 0);
-                              if (ms < 0 || ms > 10000)
-                                  return error_result("ms must be between 0 and 10000");
-                              if (ms > 0)
-                                  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
-                              return text_result("ok");
-                          }});
+    tm.register_tool(Tool{
+        "wait",
+        object_schema({{"ms", num},
+                       {"until_log", str},
+                       {"until_screen", str},
+                       {"until_screen_gone", str},
+                       {"timeout_ms", num}}),
+        Json(),
+        [](const Json& args) -> Json {
+            const std::string until_log = args.value("until_log", std::string());
+            const std::string until_screen = args.value("until_screen", std::string());
+            const std::string until_screen_gone = args.value("until_screen_gone", std::string());
+            const bool conditional = !until_log.empty() || !until_screen.empty() || !until_screen_gone.empty();
+            if (!conditional)
+            {
+                if (!args.contains("ms") || !args["ms"].is_number())
+                    return error_result("needs 'ms' or one of 'until_log', 'until_screen', 'until_screen_gone'");
+                int ms = args.value("ms", 0);
+                if (ms < 0 || ms > 10000)
+                    return error_result("ms must be between 0 and 10000");
+                if (ms > 0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+                return text_result("ok");
+            }
+            const int timeout_ms = std::clamp(args.value("timeout_ms", 10000), 0, 30000);
+            const auto baseline = until_log.empty() ? 0 : ui::content_log_cursor();
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+            while (true)
+            {
+                std::string matched_log;
+                bool ok = true;
+                if (!until_log.empty())
+                {
+                    matched_log = ui::find_new_content_log(baseline, until_log);
+                    if (matched_log.empty())
+                        ok = false;
+                }
+                std::string screen;
+                if (!until_screen.empty() || !until_screen_gone.empty())
+                {
+                    screen = ui::current_screen();
+                    if (!until_screen.empty() && screen.find(until_screen) == std::string::npos)
+                        ok = false;
+                    if (!until_screen_gone.empty() && screen.find(until_screen_gone) != std::string::npos)
+                        ok = false;
+                }
+                if (ok)
+                {
+                    if (!matched_log.empty())
+                        return text_result("ok: " + matched_log);
+                    return text_result(screen.empty() ? "ok" : ("ok: screen=" + screen));
+                }
+                if (std::chrono::steady_clock::now() >= deadline)
+                    return error_result("timeout waiting for condition after " + std::to_string(timeout_ms) + " ms");
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        }});
 
     tm.register_tool(Tool{
         "open_uri", object_schema({{"uri", str}}, Json::array({"uri"})), Json(),
@@ -1075,11 +1127,17 @@ void register_tools(fastmcpp::tools::ToolManager& manager)
                               return packet_json(packets::pack_cache(flags));
                           }});
 
-    tm.register_tool(Tool{"content_log", object_schema({{"lines", num}, {"filter", str}}), Json(),
-                          [ui_json](const Json& args) {
-                              return ui_json(ui::content_log(args.value("lines", 40),
-                                                             args.value("filter", std::string())));
-                          }});
+    tm.register_tool(Tool{
+        "content_log",
+        object_schema({{"lines", num}, {"filter", str}, {"tag", str}, {"level", str}, {"max_kb", num}}),
+        Json(),
+        [ui_json](const Json& args) {
+            return ui_json(ui::content_log(args.value("lines", 40),
+                                           args.value("filter", std::string()),
+                                           args.value("tag", std::string()),
+                                           args.value("level", std::string()),
+                                           args.value("max_kb", 0)));
+        }});
 
     tm.register_tool(Tool{"ui_screen", object_schema(), Json(),
                           [ui_json](const Json&) { return ui_json(ui::screen()); }});

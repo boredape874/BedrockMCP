@@ -25,6 +25,8 @@ struct Settings {
     // Called on a game thread with the packet number of each ResourcePacksInfo the client reads;
     // it must not block.
     std::function<void(std::uint64_t)> on_resource_packs_info;
+    // Optional non-blocking observer called on every recorded packet with direction, id and raw body.
+    std::function<void(Direction, int, std::string_view)> on_packet;
 };
 
 struct Incoming {
